@@ -89,7 +89,7 @@ def build_bootrom(root=ROOT, rebuild=False):
     download(legacy_archive, LEGACY_SOURCE, LEGACY_HASH)
     for archive in (source_archive, legacy_archive):
         shutil.copy2(archive, sources / archive.name)
-    upstream = root / 'player/bootrom'
+    upstream = ROOT / 'player/bootrom'
     pin = json.loads((upstream / 'manifest.json').read_text(encoding='utf-8'))
     for name, expected in pin['source_files'].items():
         if digest(upstream / name) != expected:
@@ -99,7 +99,7 @@ def build_bootrom(root=ROOT, rebuild=False):
         raise ValueError('Pinned boot ROM mismatch')
     staged = sources / 'tbblue-firmware'
     shutil.copytree(upstream, staged, dirs_exist_ok=True, ignore=shutil.ignore_patterns('nextboot.rom', 'manifest.json', 'README.md'))
-    shutil.copy2(root / 'tools/build_player_bootrom.py', sources / 'build_player_bootrom.py')
+    shutil.copy2(ROOT / 'tools/build_player_bootrom.py', sources / 'build_player_bootrom.py')
     shutil.copy2(upstream / 'README.md', sources / 'README.md')
     runtime = sources / 'runtime'
     runtime.mkdir(exist_ok=True)
@@ -199,6 +199,7 @@ def standalone_kit(sources, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    parser.add_argument('--root', type=Path, default=ROOT, help='workspace for build outputs')
     parser.add_argument('--rebuild', action='store_true', help='rebuild and verify with pinned Apple Silicon SDCC')
     parser.add_argument('--kit', action='store_true', help='rebuild this packaged source kit')
     parser.add_argument('--output', type=Path, help='standalone build directory outside the source kit')
@@ -209,4 +210,4 @@ if __name__ == '__main__':
     else:
         if args.output:
             parser.error('--output requires --kit')
-        print(json.dumps({k: str(v) for k, v in build_bootrom(rebuild=args.rebuild).items()}, indent=2))
+        print(json.dumps({k: str(v) for k, v in build_bootrom(root=args.root, rebuild=args.rebuild).items()}, indent=2))

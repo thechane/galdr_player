@@ -141,7 +141,7 @@ def prepare_native_deps(root, work, system, arch, *, source_kit=None):
     shutil.copy2(Path(__file__), kit / "rebuild.py")
     (kit / "manifest.json").write_text(json.dumps({"schema": 1, "system": system, "arch": arch,
                                                    "packages": records}, indent=2) + "\n")
-    readme = source_kit / 'README.md' if source_kit else root / 'player/dependencies/README.md'
+    readme = source_kit / 'README.md' if source_kit else Path(__file__).resolve().parents[1] / 'player/dependencies/README.md'
     shutil.copy2(readme, kit / 'README.md')
     build = work / "build"
     _cmake(source_dirs["zlib"], build / "zlib", prefix, generator,
