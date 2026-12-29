@@ -52,4 +52,11 @@ Mkfile.old
 dkms.conf
 
 # debug information files
+downloads
+
 *.dwo
+
+# Local player builds and Python caches
+/build/
+__pycache__/
+*.pyc
