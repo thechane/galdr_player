@@ -10,6 +10,7 @@ import sys
 
 
 def build_player(source, build, options=()):
+    """Build the dedicated SDL player and return its executable and commands for release auditing."""
     generator = 'Ninja' if shutil.which('ninja') else (
         'MinGW Makefiles' if sys.platform == 'win32' else 'Unix Makefiles')
     map_flag = '-Wl,-Map,player-link.map,--verbose' if sys.platform == 'win32' else '-Wl,-map,player-link.map'
@@ -39,6 +40,7 @@ def build_player(source, build, options=()):
 
 
 def verify_arch(path, system, arch):
+    """Check the executable header against the intended installer architecture."""
     with Path(path).open('rb') as handle:
         header = handle.read(64)
         if system == 'macos':
@@ -52,11 +54,13 @@ def verify_arch(path, system, arch):
 
 
 def digest(path):
+    """Hash a build artifact for the release provenance records."""
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def linked_archives(build, prefix, system):
+    """Use linker evidence to verify the pinned static libraries and record their hashes."""
     evidence_file = 'player-link-inputs.txt' if system == 'windows' else 'player-link.map'
     evidence = (build / evidence_file).read_text(encoding='utf-8', errors='replace').replace('\\', '/')
     if system == 'windows':
@@ -81,6 +85,7 @@ def linked_archives(build, prefix, system):
 
 
 def write_inventory(stage, *, target, edition, commands, components):
+    """Record packaged file identities, symlink targets and build inputs for release verification."""
     files = {}
     for path in sorted(stage.rglob('*')):
         name = path.relative_to(stage).as_posix()

@@ -22,10 +22,12 @@ REVISION = 'c5c85992080e336c07cb24aebd7bc89976fe2a25'
 
 
 def digest(path):
+    """Hash a firmware or toolchain input to verify its pinned identity."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def download(path, url, expected, headers=None):
+    """Reuse a verified cached archive or download it, rejecting mismatched bytes."""
     if path.exists() and digest(path) == expected:
         return
     request = urllib.request.Request(url, headers=headers or {})
@@ -37,6 +39,7 @@ def download(path, url, expected, headers=None):
 
 
 def convert_ihx(path):
+    """Convert checked Intel HEX records to the 8 KiB ROM, filling unused bytes with 0xff."""
     rom = bytearray([255] * 8192)
     written = set()
     base = 0
@@ -71,6 +74,7 @@ def convert_ihx(path):
 
 
 def build_bootrom(root=ROOT, rebuild=False):
+    """Stage the pinned ROM and corresponding sources, optionally rebuilding to verify reproducibility."""
     root = Path(root).resolve()
     if rebuild and (platform.system() != 'Darwin' or platform.machine() != 'arm64'):
         raise RuntimeError('Pinned SDCC binary currently supports Apple Silicon macOS only; see docs/player_bootrom_review.md')
@@ -107,6 +111,7 @@ def build_bootrom(root=ROOT, rebuild=False):
         with tarfile.open(archive_path, 'r:bz2') as archive:
             for name, member in members.items():
                 (runtime / name).write_bytes(archive.extractfile(member).read())
+    # Match the assembly metadata to the stack ABI selected for the C compiler.
     mmc = staged / 'loader/src/mmc.s'
     mmc.write_bytes(mmc.read_bytes().replace(b'.optsdcc -mz80', b'.optsdcc -mz80 sdcccall(0)'))
     if not rebuild:
@@ -125,6 +130,7 @@ def build_bootrom(root=ROOT, rebuild=False):
 
 
 def rebuild_kit(sources, out, expected):
+    """Compile the staged loader with the pinned Apple Silicon SDCC and verify the ROM hash."""
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         raise RuntimeError('The pinned compiler runs only on Apple Silicon macOS; see README.md')
     sources, out = Path(sources).resolve(), Path(out).resolve()
@@ -149,6 +155,7 @@ def rebuild_kit(sources, out, expected):
     inc = toolroot / 'share/sdcc/include'
     commands = []
     def run(args):
+        """Execute a compiler command and retain its exact arguments for the build manifest."""
         commands.append([str(x) for x in args])
         subprocess.run(commands[-1], cwd=obj, check=True)
     rels = []
@@ -161,6 +168,7 @@ def rebuild_kit(sources, out, expected):
         else:
             run([sdcc, '-mz80', '--sdcccall', '0', '--opt-code-size', '--reserve-regs-iy', '-I' + str(staged / 'loader/inc'), '-I' + str(staged), '-I' + str(inc), '-c', '-o', rel, src])
         rels.append(rel)
+    # Supply the exact compatible runtime objects instead of the compiler default library.
     for name in ('strlen', '_mullong', 'crtenter', 'mul'):
         rel = obj / ('runtime_' + name + '.rel')
         src = runtime / (name + ('.s' if name in ('strlen', 'crtenter', 'mul') else '.c'))
@@ -180,6 +188,7 @@ def rebuild_kit(sources, out, expected):
 
 
 def standalone_kit(sources, output):
+    """Verify every packaged source against its manifest before rebuilding outside the kit."""
     sources = Path(sources).resolve()
     manifest = sources.parent / 'bootrom-manifest.json'
     data = json.loads(manifest.read_text(encoding='utf-8'))

@@ -1,0 +1,2 @@
+# Pinned firmware source files and ROM must retain their exact bytes.
+/player/bootrom/** -text

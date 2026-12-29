@@ -27,16 +27,19 @@ namespace galdr {
 namespace {
 bool menu = false;
 struct Dialog { std::atomic<bool> done{false}; std::string path; std::string error; };
+// Publish the asynchronous file-dialog result so the waiting SDL thread can resume.
 void SDLCALL picked(void* user, const char* const* files, int) {
     auto* d = static_cast<Dialog*>(user);
     if (!files) d->error = SDL_GetError();
     else if (*files) d->path = *files;
     d->done.store(true, std::memory_order_release);
 }
+// Report startup or setup failures to both the console and the player user.
 void error(const std::string& message) {
     std::fprintf(stderr, "GALDR: %s\n", message.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GALDR", message.c_str(), nullptr);
 }
+// Offer the manual System/Next ZIP or image fallback while pumping SDL events.
 std::string choose_system_file() {
     static const SDL_DialogFileFilter filters[]={{"Next system ZIP or image","zip;img"}};
     Dialog d;
@@ -48,12 +51,16 @@ std::string choose_system_file() {
     if (!d.error.empty()) error("The system file dialog could not open: " + d.error);
     return d.path;
 }
+// Normalize names for case-insensitive archive matching and collision detection.
 std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
+// Decode little-endian ZIP fields without relying on host alignment or byte order.
 uint16_t u16(const uint8_t* p) { return uint16_t(p[0]) | uint16_t(p[1]) << 8; }
+// Decode four-byte ZIP fields using the same little-endian representation.
 uint32_t u32(const uint8_t* p) { return uint32_t(u16(p)) | uint32_t(u16(p+2)) << 16; }
+// Read bounded inputs into memory for ZIP processing, hashing or ROM loading.
 std::vector<uint8_t> read_file(const fs::path& p, uint64_t max) {
     const auto size = fs::file_size(p);
     if (size > max) throw std::runtime_error("File is too large.");
@@ -91,6 +98,7 @@ std::vector<Entry> central(const std::vector<uint8_t>& b) {
     if (p != end) throw std::runtime_error("Invalid ZIP directory length.");
     return result;
 }
+// Reject unsafe paths, case collisions and special files before private extraction.
 void check_name(const Entry& e, std::set<std::string>& seen) {
     const auto& s = e.name;
     if (s.empty() || s[0]=='/' || s.find('\\') != s.npos || s.find(':') != s.npos || s.find('\0') != s.npos)
@@ -114,12 +122,14 @@ void check_name(const Entry& e, std::set<std::string>& seen) {
         throw std::runtime_error("ZIP links and special files are not allowed.");
     if ((e.attrs & 0x400) != 0) throw std::runtime_error("ZIP links are not allowed.");
 }
+// Create parent directories and write private setup or game files, reporting failures.
 void write(const fs::path& p, const std::vector<uint8_t>& b) {
     fs::create_directories(p.parent_path());
     std::ofstream out(p, std::ios::binary | std::ios::trunc);
     if (!out || (!b.empty() && !out.write(reinterpret_cast<const char*>(b.data()), b.size())))
         throw std::runtime_error("Could not write private files.");
 }
+// Validate and extract the guest game into staging, returning the NEX path relative to it.
 fs::path extract_game(const fs::path& archive, const fs::path& dest) {
     auto bytes = read_file(archive, 256ull*1024*1024);
     auto meta = central(bytes);
@@ -153,11 +163,14 @@ fs::path firmware;
 fs::path package_directory;
 struct Lock {
     fs::path path;
+    // Acquire exclusive ownership of the runtime directory to prevent overlapping player sessions.
     explicit Lock(fs::path p):path(std::move(p)) {
         if (!fs::create_directory(path)) throw std::runtime_error("GALDR is already running, or its previous run ended unexpectedly. Close GALDR before removing the running.lock folder in its data directory.");
     }
+    // Release the running marker on normal exit or exception unwinding.
     ~Lock(){ std::error_code ec; fs::remove(path,ec); }
 };
+// Replace the extracted game using a backup so a failed promotion can restore the previous tree.
 void commit(const fs::path& stage,const fs::path& target) {
     fs::path backup=target; backup += ".previous";
     if(fs::exists(backup)) {
@@ -169,6 +182,7 @@ void commit(const fs::path& stage,const fs::path& target) {
     catch(...) { if(fs::exists(backup)) fs::rename(backup,target); throw; }
     fs::remove_all(backup);
 }
+// Locate the cached NEX alongside its assets to reuse the extraction or recover save slots.
 fs::path find_game() {
     const auto root=state/"game";
     if(!fs::exists(root)) return {};
@@ -176,6 +190,7 @@ fs::path find_game() {
         if(e.is_regular_file() && lower(e.path().filename().string())=="galdr.nex" && fs::is_directory(e.path().parent_path()/"assets")) return e.path();
     return {};
 }
+// Refresh the private game extraction when the ZIP digest changes, preserving existing save slots.
 fs::path prepare_game() {
     const auto archive = package_directory / "GALDR.zip";
     if (!fs::is_regular_file(archive)) throw std::runtime_error("GALDR.zip is missing from the installation. Reinstall GALDR.");
@@ -215,6 +230,7 @@ fs::path prepare_game() {
         return state/"game"/relative;
     } catch (...) { fs::remove_all(stage); throw; }
 }
+// Prepare a user-selected System/Next ZIP or image in staging before installing the FAT32 image.
 void import_system(const fs::path& selected) {
     auto stage=firmware/"system/.galdr-import"; fs::remove_all(stage); fs::create_directory(stage);
     try {
@@ -245,6 +261,7 @@ void import_system(const fs::path& selected) {
     } catch (...) { fs::remove_all(stage); throw; }
 }
 
+// Run setup on a worker while SDL renders progress and accepts cancellation during downloads.
 template<class Work>
 void setup_progress(const char* initial_status, bool can_cancel, Work work) {
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
@@ -257,6 +274,7 @@ void setup_progress(const char* initial_status, bool can_cancel, Work work) {
     SDL_SetRenderScale(renderer.get(), 2.0f, 2.0f);
     std::atomic<uint64_t> downloaded{0}, total{0};
     std::atomic<bool> preparing{false}, cancelled{false};
+    // The worker owns the provisioning work while the main thread owns SDL rendering.
     auto task = std::async(std::launch::async, [&] {
         work(downloaded, total, preparing, cancelled);
     });
@@ -283,12 +301,14 @@ void setup_progress(const char* initial_status, bool can_cancel, Work work) {
     task.get();
 }
 
+// Remove temporary setup files without turning cleanup errors into a failed setup.
 void clean_setup_directory(const fs::path& directory) {
     std::error_code ec;
     fs::remove_all(directory, ec);
     if (ec) Log::emulator()->warn("Could not clean setup files: {}", ec.message());
 }
 
+// Reuse a valid SD image or guide first-run download and import, allowing retry or cancellation.
 bool setup_system(const fs::path& image) {
     const auto download = image.parent_path() / ".galdr-download";
     const auto import = image.parent_path() / ".galdr-import";
@@ -318,6 +338,7 @@ bool setup_system(const fs::path& image) {
             if (selection == 2) {
                 auto selected = choose_system_file();
                 if (selected.empty()) continue;
+                // Import has no cancellation protocol once image preparation begins.
                 setup_progress("Importing System/Next files...", false, [&](auto&, auto&, auto& preparing, auto&) {
                     preparing = true;
                     import_system(fs::u8path(selected));
@@ -325,6 +346,7 @@ bool setup_system(const fs::path& image) {
             } else {
                 const auto temporary = download / "next-system-prepared.img";
                 fs::remove(temporary);
+                // Bind JNEXT download and preparation callbacks to the progress window.
                 setup_progress("Downloading System/Next files...", true, [&](auto& downloaded, auto& total, auto& preparing, auto& cancelled) {
                     sdcard::ProvisionOptions options;
                     options.storage_directory = download.u8string();
@@ -332,11 +354,13 @@ bool setup_system(const fs::path& image) {
                     options.prepared_image = temporary.u8string();
                     options.distro_url = "https://downloads.specnext.com/distro/26.11a/sn-emulator-26.11a.zip";
                     options.auto_confirm = true;
+                    // Publish byte counts and let the downloader stop on cancellation.
                     options.progress = [&](uint64_t done, uint64_t size) {
                         downloaded = done;
                         total = size;
                         return !cancelled.load();
                     };
+                    // Mark the transition to image preparation, where cancellation is disabled.
                     options.busy = [&](const std::string&, const std::function<bool()>& prepare) {
                         if (cancelled) return false;
                         preparing = true;
@@ -356,6 +380,7 @@ bool setup_system(const fs::path& image) {
         }
     }
 }
+// Load the packaged 8 KiB IPL into memory for the emulator core, using the platform resource layout.
 void load_boot() {
 #ifdef __APPLE__
     const auto path = package_directory/"dat/system/nextboot.rom";
@@ -371,14 +396,20 @@ void load_boot() {
     }
 }
 } // namespace
+// Expose the loaded IPL bytes to JNEXT through its existing ROM accessor interface.
 const uint8_t* boot_data(){return boot.data();}
+// Expose the loaded IPL length so JNEXT can consume the runtime ROM.
 std::size_t boot_size(){return boot.size();}
+// Latch a menu request for the emulator loop to handle at a safe point.
 void request_menu(){menu=true;}
+// Consume the pending menu request so it is handled once.
 bool menu_requested(){bool value=menu;menu=false;return value;}
+// Translate right-click into a menu request and report whether the event was consumed.
 bool mouse_event(const SDL_Event& event) {
     if(event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button==SDL_BUTTON_RIGHT) {menu=true;return true;}
     return false;
 }
+// Present edition limits and purchase options once before starting a demo session.
 bool confirm_demo(SDL_Window* window) {
     if (!GALDR_DEMO) return true;
     const std::string message = "This demo is limited to " + std::to_string(GALDR_DEMO_MAX_ROUNDS) +
@@ -395,6 +426,7 @@ bool confirm_demo(SDL_Window* window) {
         if (id==2) SDL_OpenURL("https://thechane.itch.io/galdr");
     }
 }
+// Return the requested game action from the modal options and screen-size dialogs.
 Action show_menu(SDL_Window* window, bool fullscreen) {
     constexpr int screen_size = 100;
     const SDL_MessageBoxButtonData options[] = {
@@ -425,6 +457,7 @@ Action show_menu(SDL_Window* window, bool fullscreen) {
     }
 }
 
+// Scale and center the game window within the usable display bounds, accounting for decorations.
 void set_window_size(SDL_Window* window, int logical_width, int logical_height, Action size) {
     constexpr double scales[] = {0.5, 1.0, 2.0, 3.0, 4.0};
     const double nominal = scales[static_cast<int>(size) - static_cast<int>(Action::Tiny)];
@@ -450,6 +483,7 @@ void set_window_size(SDL_Window* window, int logical_width, int logical_height, 
                               usable.y + (usable.h - top - height - bottom) / 2 + top);
     }
 }
+// Initialize the private runtime, provision the guest and firmware, then run the configured JNEXT session.
 int run() {
     try {
         const char* base=SDL_GetBasePath();
@@ -504,6 +538,7 @@ int run() {
         EmulatorConfig cfg;
         cfg.type=MachineType::ZXN_ISSUE2;
         cfg.load_file=game.u8string(); cfg.sd_card_image=(firmware/"system/next-system.img").u8string();
+        // Keep the system image read-only while allowing guest saves through the private esxDOS root.
         cfg.sd_card_readonly=true; cfg.esxdos_stub=true; cfg.esxdos_stub_writable=true; cfg.esxdos_stub_root=game.parent_path().u8string(); cfg.turbo_sound=true;
         auto app=std::make_unique<SdlApp>(); app->set_config(cfg);
         if(!app->init(0,nullptr)) {app->shutdown();throw std::runtime_error("GALDR could not initialize the emulator with these files.");}

@@ -11,6 +11,7 @@ DISTRO_URL = 'https://downloads.specnext.com/distro/26.11a/sn-emulator-26.11a.zi
 
 class PlayerSourceTests(unittest.TestCase):
     def test_prepared_player_uses_upstream_downloader(self):
+        """Verify GALDR selects the official distro while retaining both upstream download backends."""
         with tempfile.TemporaryDirectory() as work:
             source = prepare_source(ROOT / 'third_party/jnext', Path(work) / 'prepared')
             frontend = (source / 'src/galdr_player.cpp').read_text()

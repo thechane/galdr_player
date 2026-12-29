@@ -20,12 +20,14 @@ _NATIVE = Path(__file__).resolve().parent.parent / "player" / "native"
 
 
 def _replace(text: str, before: str, after: str) -> str:
+    """Apply one upstream patch match, detecting source drift or ambiguous anchors."""
     if text.count(before) != 1:
         raise ValueError(f"JNEXT patch precondition failed: {before[:80]!r}")
     return text.replace(before, after, 1)
 
 
 def prefer_bundled_spdlog(source: Path) -> None:
+    """Prioritize JNEXT's pinned logging headers for compatible SDL builds."""
     cmake = source / "CMakeLists.txt"
     # SDL's system include directory can contain a different spdlog. A normal
     # include path gives the bundled headers priority over system headers.
@@ -36,13 +38,14 @@ def prefer_bundled_spdlog(source: Path) -> None:
 
 
 def apply_m30_profile(source: Path, *, default_enabled: bool = False) -> None:
-    """Add the M30 SDL mapping to an isolated JNext source tree."""
+    """Map the M30 Xbox-compatible layout to GALDR actions on controller connector 1."""
     header = source / "src/input/gamepad_host.h"
     text = _replace(header.read_text(encoding="utf-8"),
                     "explicit GamepadHost(Joystick& joy) : dispatcher_(joy) {}",
                     "explicit GamepadHost(Joystick& joy);")
     text = _replace(text, "    JoystickDispatcher dispatcher_;",
-                    """    bool handle_m30_event(const SDL_Event& event);
+                    """    // Consume connector-one events that need the M30-specific mapping.
+    bool handle_m30_event(const SDL_Event& event);
     const bool m30_profile_;
     bool m30_c_held_ = false;
     JoystickDispatcher dispatcher_;""")
@@ -51,8 +54,10 @@ def apply_m30_profile(source: Path, *, default_enabled: bool = False) -> None:
     host = source / "src/input/gamepad_host.cpp"
     default = "true" if default_enabled else "false"
     text = _replace(host.read_text(encoding="utf-8"),
-                    "GamepadHost::~GamepadHost()", """GamepadHost::GamepadHost(Joystick& joy)
+                    "GamepadHost::~GamepadHost()", """// Resolve the optional M30 profile once for this host controller dispatcher.
+GamepadHost::GamepadHost(Joystick& joy)
     : m30_profile_([] {
+        // Accept the explicit environment override or use the build default.
         const char* value = std::getenv("GALDR_M30_PROFILE");
         if (!value) return M30_DEFAULT;
         return value[0] == '1' && value[1] == '\\0';
@@ -62,7 +67,7 @@ def apply_m30_profile(source: Path, *, default_enabled: bool = False) -> None:
 
 GamepadHost::~GamepadHost()""".replace("M30_DEFAULT", default))
     text = _replace(text, "void GamepadHost::close_slot(int s)\n{",
-                    "void GamepadHost::close_slot(int s)\n{\n    if (s == 0) m30_c_held_ = false;")
+                    "void GamepadHost::close_slot(int s)\n{\n    // Clear trigger hysteresis when the first controller is disconnected.\n    if (s == 0) m30_c_held_ = false;")
     text = _replace(text, """        SDL_Joystick* js = SDL_GetGamepadJoystick(controllers_[slot]);
         if (js) dispatcher_.map_instance_to_slot(SDL_GetJoystickID(js), slot);""",
                     """        if (slot == 0 && m30_profile_) {
@@ -70,7 +75,8 @@ GamepadHost::~GamepadHost()""".replace("M30_DEFAULT", default))
         }
         SDL_Joystick* js = SDL_GetGamepadJoystick(controllers_[slot]);
         if (js) dispatcher_.map_instance_to_slot(SDL_GetJoystickID(js), slot);""")
-    text = _replace(text, "void GamepadHost::handle_event(const SDL_Event& e)\n{", """bool GamepadHost::handle_m30_event(const SDL_Event& e)
+    text = _replace(text, "void GamepadHost::handle_event(const SDL_Event& e)\n{", """// Translate M30-specific buttons and trigger events for the first connector.
+bool GamepadHost::handle_m30_event(const SDL_Event& e)
 {
     if (!m30_profile_ || !controllers_[0]) return false;
     const SDL_JoystickID instance = held_instance(0);
@@ -78,6 +84,7 @@ GamepadHost::~GamepadHost()""".replace("M30_DEFAULT", default))
     if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.which == instance
         && e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
         // The M30 Xbox-compatible layout exposes C as a trigger.
+        // Separate press and release thresholds prevent noise from toggling Cancel.
         m30_c_held_ = e.gaxis.value >= 16384 || (m30_c_held_ && e.gaxis.value > 8192);
         dispatcher_.handle_button(0, SDL_GAMEPAD_BUTTON_EAST, m30_c_held_);
         return true;
@@ -106,12 +113,13 @@ GamepadHost::~GamepadHost()""".replace("M30_DEFAULT", default))
 
 void GamepadHost::handle_event(const SDL_Event& e)
 {
+    // Give the M30 mapping first refusal; use upstream dispatch for remaining events.
     if (handle_m30_event(e)) return;""")
     host.write_text(text, encoding="utf-8")
 
 
 def prepare_source(source, destination) -> Path:
-    """Copy pinned JNEXT and apply GALDR patches, returning the new tree path.
+    """Stage pinned JNEXT with GALDR-specific UI, provisioning and input integration.
 
     Destination must not exist or be inside the source checkout. Failure leaves
     no destination. Recursive dependencies must already be present in source.
@@ -122,6 +130,7 @@ def prepare_source(source, destination) -> Path:
         raise FileExistsError(destination)
     if source == destination or source in destination.parents or destination in source.parents:
         raise ValueError("Source and destination must be separate trees")
+    # Check the upstream patch anchors before copying or modifying any source.
     for name, expected in _HASHES.items():
         path = source / name
         canonical = path.read_bytes().replace(b"\r\n", b"\n")
@@ -148,8 +157,11 @@ def prepare_source(source, destination) -> Path:
         (copy / "src/core/embedded_nextboot_rom.h").write_text(
             '#pragma once\n#include <cstddef>\n#include <cstdint>\n'
             'namespace galdr { const uint8_t* boot_data(); std::size_t boot_size(); }\n'
+            '// Preserve JNEXT\'s ROM accessor interface using the packaged runtime IPL.\n'
             'inline const uint8_t* embedded_nextboot_rom_data() { return galdr::boot_data(); }\n'
+            '// Report the runtime IPL length through the existing core API.\n'
             'inline std::size_t embedded_nextboot_rom_size() { return galdr::boot_size(); }\n', encoding="utf-8")
+        # Parameterize storage and the distribution URL while retaining upstream download backends.
         provision_header = copy / "src/core/sdcard_provisioner.h"
         text = provision_header.read_text(encoding="utf-8")
         text = _replace(text, "struct ProvisionOptions {", """struct ProvisionOptions {
@@ -174,6 +186,7 @@ def prepare_source(source, destination) -> Path:
                         "!opts.distro_url.empty() ? opts.distro_url : "
                         "((env_url && *env_url) ? std::string(env_url) : std::string(kDistroUrl));")
         provision_source.write_text(text, encoding="utf-8")
+        # Preserve the upstream entry source and install the dedicated GALDR startup path.
         main = copy / "src/main.cpp"
         original = main.read_text(encoding="utf-8")
         original = _replace(original, "int main(int argc, char* argv[]) {", "int jnext_main(int argc, char* argv[]) {")
@@ -186,6 +199,7 @@ def prepare_source(source, destination) -> Path:
         text = cmake.read_text(encoding="utf-8")
         text = _replace(text, "add_executable(jnext src/main.cpp)", "add_executable(jnext src/main.cpp src/galdr_player.cpp)")
         cmake.write_text(text, encoding="utf-8")
+        # Supply direct standard-library includes needed by the supported toolchains.
         ram = copy / "src/memory/ram.cpp"
         text = ram.read_text(encoding="utf-8")
         ram.write_text(_replace(text, "#include <cstring>", "#include <algorithm>\n#include <cstring>"),
@@ -208,6 +222,7 @@ def prepare_source(source, destination) -> Path:
         app_header = copy / "src/platform/sdl_app.h"
         text = app_header.read_text(encoding="utf-8")
         text = _replace(text, "private:\n    SdlDisplay display_;", """private:
+    // Check the guest mailbox before interrupting persistent checkpoint writes.
     bool galdr_save_active();
     bool galdr_quit_pending_ = false;
     SdlDisplay display_;""")
@@ -217,7 +232,8 @@ def prepare_source(source, destination) -> Path:
         text = _replace(text, '#include "sdl_app.h"', '#include "sdl_app.h"\n#include "galdr_player.h"')
         start = text.index('        // GH #321 — quick-snapshot chords:')
         end = text.index('        // Issue #122 — through the issue-#120 minimum-hold latch', start)
-        text = text[:start] + '''        if (sc == SDL_SCANCODE_F12) {
+        text = text[:start] + '''        // Reserve F12 for GALDR options and suppress upstream emulator shortcuts.
+        if (sc == SDL_SCANCODE_F12) {
             if (pressed) galdr::request_menu();
             return;
         }
@@ -227,21 +243,25 @@ def prepare_source(source, destination) -> Path:
         if (galdr::mouse_event(e)) return;
 ''')
         text = _replace(text, '    input_.on_quit = [this]() { run_end_.set(run_end::window_closed()); running_ = false; };', """    input_.on_quit = [this]() { run_end_.set(run_end::window_closed()); running_ = false; };
+    // Keep the emulation loop alive until a pending checkpoint write clears.
     input_.defer_quit = [this]() {
         if (!galdr_save_active()) return false;
         galdr_quit_pending_ = true;
         return true;
     };""")
-        text = _replace(text, 'bool SdlApp::tick(uint32_t& sleep_ms) {', """bool SdlApp::galdr_save_active() {
+        text = _replace(text, 'bool SdlApp::tick(uint32_t& sleep_ms) {', """// Read the physical guest save mailbox once the pending load has completed.
+bool SdlApp::galdr_save_active() {
     return load_countdown_ < 0 && galdr::save_command_writes(emulator_.ram().read(galdr::save_command_address));
 }
 
 bool SdlApp::tick(uint32_t& sleep_ms) {""")
         text = _replace(text, '    if (!input_.poll()) return false;\n', '''    if (!input_.poll()) return false;
+    // Deliver a deferred close as soon as the guest releases its write command.
     if (galdr_quit_pending_ && !galdr_save_active()) {
         if (input_.on_quit) input_.on_quit();
         return false;
     }
+    // Delay modal options until guest writes finish, then release input and suspend audio.
     if (!galdr_save_active() && galdr::menu_requested()) {
         if (input_.on_keyboard_lost) input_.on_keyboard_lost();
         audio_.shutdown();
@@ -250,6 +270,7 @@ bool SdlApp::tick(uint32_t& sleep_ms) {""")
             if (input_.on_quit) input_.on_quit();
             return false;
         }
+        // Resume audio before applying the selected reset or display action.
         audio_.init();
         if (action == galdr::Action::Reset) cold_boot(config_.load_file);
         else if (action == galdr::Action::Fullscreen) display_.toggle_fullscreen();
@@ -275,8 +296,9 @@ bool SdlApp::tick(uint32_t& sleep_ms) {""")
             // CAP-SRC — the program""")
         begin = text.index('    input_.on_mouse = [this](const SDL_Event& e) {')
         end = text.index('    };', begin) + len('    };')
-        text = text[:begin] + '    input_.on_mouse = [](const SDL_Event& e) { galdr::mouse_event(e); };' + text[end:]
+        text = text[:begin] + '    // Route host mouse input to GALDR options.\n    input_.on_mouse = [](const SDL_Event& e) { galdr::mouse_event(e); };' + text[end:]
         app.write_text(text, encoding="utf-8")
+        # Keep the dedicated window title, black margins and successful fullscreen state in sync.
         display = copy / "src/platform/sdl_display.cpp"
         text = display.read_text(encoding="utf-8")
         text = _replace(text, '#include "sdl_display.h"', '#include "sdl_display.h"\n#include "galdr_player.h"')

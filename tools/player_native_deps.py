@@ -28,6 +28,7 @@ PACKAGES = {
 
 
 def _run(*args, cwd=None, env=None, commands=None):
+    """Run a native build step and optionally record its successful command for provenance."""
     print("+", *(str(a) for a in args), flush=True)
     subprocess.run([str(a) for a in args], cwd=cwd, env=env, check=True)
     if commands is not None:
@@ -35,6 +36,7 @@ def _run(*args, cwd=None, env=None, commands=None):
 
 
 def _sha(path):
+    """Hash large dependency archives in chunks to verify their pinned contents."""
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -43,6 +45,7 @@ def _sha(path):
 
 
 def _extract(archive, dest, dirname):
+    """Unpack a dependency under its expected root after rejecting unsafe entry types and paths."""
     dest.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar.getmembers():
@@ -55,6 +58,7 @@ def _extract(archive, dest, dirname):
 
 
 def _cmake(source, build, prefix, generator, options, jobs, commands):
+    """Configure, compile and install a release dependency into the shared native prefix."""
     _run("cmake", "-S", source, "-B", build, "-G", generator,
          "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={prefix}", *options, commands=commands)
     _run("cmake", "--build", build, "--parallel", str(jobs), commands=commands)
@@ -62,7 +66,7 @@ def _cmake(source, build, prefix, generator, options, jobs, commands):
 
 
 def prepare_native_deps(root, work, system, arch, *, source_kit=None):
-    """Return prefix, cmake_args, dll_dirs, records and sources for JNEXT.
+    """Build pinned native libraries and return the CMake inputs and source kit for JNEXT.
 
     Builds must run natively on macOS or Windows. Windows requires LLVM-MinGW,
     native Windows CMake and Ninja on PATH. Existing source archives in the
@@ -100,6 +104,7 @@ def prepare_native_deps(root, work, system, arch, *, source_kit=None):
     selected = ["zlib", "png", "sdl"] + (["openssl"] if system == "macos" else [])
     source_dirs = {}
     records = []
+    # Capture the compiler runtime notices used by the Windows static build.
     if system == 'windows':
         toolchain = Path(cc).resolve().parent.parent
         mingw_notices = toolchain / 'x86_64-w64-mingw32/share/mingw32'
@@ -144,6 +149,7 @@ def prepare_native_deps(root, work, system, arch, *, source_kit=None):
     readme = source_kit / 'README.md' if source_kit else Path(__file__).resolve().parents[1] / 'player/dependencies/README.md'
     shutil.copy2(readme, kit / 'README.md')
     build = work / "build"
+    # Build zlib first so libpng and JNEXT resolve the same pinned archive.
     _cmake(source_dirs["zlib"], build / "zlib", prefix, generator,
            common + ["-DBUILD_SHARED_LIBS=OFF", "-DZLIB_BUILD_EXAMPLES=OFF"], jobs, commands)
     lib = prefix / "lib"
@@ -160,6 +166,7 @@ def prepare_native_deps(root, work, system, arch, *, source_kit=None):
                      f"-DPNG_LIBRARY_RELEASE={lib / 'libpng16.a'}"]
     if system == 'windows':
         args.append('-DSTATIC_BUILD=ON')
+    # macOS uses SDK curl and pinned OpenSSL; Windows uses WinHTTP and BCrypt.
     if system == "macos":
         ssl = source_dirs["openssl"]
         target = "darwin64-arm64-cc" if arch == "arm64" else "darwin64-x86_64-cc"
@@ -181,6 +188,7 @@ def prepare_native_deps(root, work, system, arch, *, source_kit=None):
 
 
 def main():
+    """Expose dependency preparation for repository builds and offline distributed source kits."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path)
     parser.add_argument("--work", type=Path, required=True)
