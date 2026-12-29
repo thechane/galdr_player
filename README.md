@@ -28,3 +28,7 @@ build_player(Path('build/prepared'), Path('build/native-player'), options=[...])
 ```
 
 The executable needs a separately obtained GALDR guest ZIP and the built boot ROM in the runtime layout described in the native player integration document. The proprietary game is distributed separately. The release-specific corresponding-source and notices archive is supplied alongside released installers.
+
+## Tests
+
+After initializing the nested submodules, run `python3 -m unittest discover -s tests` from the repository root. The test prepares the pinned source in a temporary directory and checks the official URL and unchanged JNEXT download backends.
