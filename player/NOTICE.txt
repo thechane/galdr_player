@@ -1,0 +1,31 @@
+GALDR player
+
+The GALDR native frontend modifications and source preparation/build scripts
+created for this player are licensed under the GNU General Public License,
+version 3 or (at your option) any later version. Copyright 2026 Stuart Chaney.
+They are provided without warranty.
+
+This desktop distribution includes a modified JNEXT emulator.
+Upstream project: https://github.com/jorgegv/jnext
+
+The companion legalities.zip contains the detailed licenses, notices and exact
+corresponding source. The following paths are inside that archive, not the
+installed game folder:
+
+  licenses/JNEXT-GPL.txt - JNEXT's GNU General Public License text
+  licenses/player-LICENSE-GPL-3.0.txt - GPL text for the player modifications
+  licenses/player-NOTICE.txt - this player notice
+  sources/jnext/ - corresponding source for the modified JNEXT player
+  THIRD-PARTY-NOTICES.txt - index of native library, boot ROM and manual notices
+
+JNEXT retains its original copyright and license notices. Dependency licenses
+apply to their respective components. Distributions must include the exact
+corresponding source and required notices for the binaries they contain.
+
+GALDR.zip is independent guest software and is governed by its own LICENSE.txt
+and THIRD-PARTY-NOTICES.txt. The player license does not relicense the game,
+manual content, or artwork. Game restrictions do not restrict rights granted
+by the licenses of the player or its dependencies.
+
+This notice does not establish redistribution rights for any boot ROM or
+System/Next firmware. Such rights must be established separately.

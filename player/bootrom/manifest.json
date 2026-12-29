@@ -1,0 +1,20 @@
+{
+  "revision": "c5c85992080e336c07cb24aebd7bc89976fe2a25",
+  "rom_sha256": "9246dcb0a5201fda4d3f269b77f78a47c9272fc10abd3c17f805c6bbcab462f1",
+  "source_files": {
+    "LICENSE": "9ec6baf9712f086f8047c71ffe78e265bc8caac8ef2e924a421c7bf261de28b0",
+    "hardware.h": "7203be2eaf7db7ece194bab38c42d5c505e1f5de43d61af137525f9d5ca55f47",
+    "loader/Makefile": "1cfdcbaee5991be19de062594d96308819f349da7da77c7ce6f1c5533e7c72c3",
+    "loader/inc/fat.h": "439f8bbb040f53bf3340baf6d3094de323fba5be086e8f5cf1b3fbfac1c8a57c",
+    "loader/inc/font.h": "9d2be560643c7340b72c903cc699d8346388e6083d28f906b4a7f604968e28db",
+    "loader/inc/mmc.h": "bcdd642a931d0e6334badcb65f9e8b504e07a2179f305a0d9944e6275bfba3fa",
+    "loader/inc/swap.h": "40a11e8e92e9acd4447c9f6451d8aa064c862f6a51e845be9860c3de0f77d162",
+    "loader/inc/vdp.h": "25d5ef40119aedb292b607bd97442b9fff8867c2b1529515a69e8536fe3ae7fe",
+    "loader/src/crt0.s": "0160e2415a849deb0a63ca24a89f3bf95adcb0e6f73084b1a86a1cc6613f9296",
+    "loader/src/fat.c": "57073d10603d9480429a4e10d153e8468d3aaad8e9bb9a711ea5b47064d60c10",
+    "loader/src/main.c": "1b1c64d206ad904846cbacc77bf90fdfe32de0fc7f8f5499b8e53151b02cfd12",
+    "loader/src/mmc.s": "48abe30ca10cb6752b02f2c416023ac1198e1dda84bb2074a35200fd5acf3ec9",
+    "loader/src/swap.c": "606cf436776e12b5ea767893daed13b45b9a9a41dbfd3d6a59a5b77ed0d047ce",
+    "loader/src/vdp.c": "856d40d1eca6f09d18b4647d011e67292f47db97c0d47cd8f84f6cfdc97a7537"
+  }
+}

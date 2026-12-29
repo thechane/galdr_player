@@ -1,0 +1,14 @@
+GALDR native player frontend
+Copyright 2026 GALDR contributors
+
+This frontend is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed without any warranty; without even the implied
+warranty of merchantability or fitness for a particular purpose. See the GNU
+General Public License for details: https://www.gnu.org/licenses/.
+
+The proprietary GALDR game is independent guest software and its source is not
+included. Next system distribution files are obtained separately. The player
+loads a separately bundled GPL bootloader from dat/system/nextboot.rom; its
+corresponding source, build recipe and notices accompany the distribution.
