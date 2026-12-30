@@ -1,10 +1,12 @@
 # GALDR player
 
-The native GALDR player is based on [JNEXT](https://github.com/jorgegv/jnext), pinned as a submodule. The player modifications and build scripts are licensed GPL-3.0-or-later (Copyright 2026 Stuart Chaney). See [LICENSE](LICENSE) and [notices](player/NOTICE.txt). Upstream and dependency licenses apply independently. GALDR's guest game and artwork are separately licensed.
+The native GALDR player is based on [JNEXT](https://github.com/jorgegv/jnext), pinned as a submodule. The player modifications and build scripts are licensed GPL-3.0-or-later. See [LICENSE](LICENSE) and [notices](player/NOTICE.txt). Upstream and dependency licenses apply independently. GALDR's guest game and artwork are separately licensed.
 
 ## System/Next setup
 
-On first launch the player offers to download the official emulator distribution directly from `https://downloads.specnext.com/distro/26.11a/sn-emulator-26.11a.zip`. See [the player source](player/native/player.cpp#L333) and [the JNEXT provisioning modifications](tools/prepare_player_source.py). The downloader extracts and prepares a local SD card image. A user can also supply an official ZIP or image. The distribution is obtained at runtime and is not included in this repository.
+On first launch the player offers to download the official emulator distribution directly from `https://downloads.specnext.com/distro/26.11a/sn-emulator-26.11a.zip`. ). The downloader extracts and prepares a local SD card image. A user can also supply an official ZIP or image. The distribution is obtained at runtime and is not included in this repository.
+
+Note -- sn-emulator-26.11a.zip is free software provided by SpecNext, is not part of this project and should never be paid for.
 
 ## Source preparation
 
